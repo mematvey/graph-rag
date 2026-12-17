@@ -1,1 +1,1 @@
-"""Graph RAG package scaffold."""
+"""Пакет Graph RAG"""
