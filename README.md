@@ -19,6 +19,8 @@ uv run pytest
 uv sync --group embeddings
 ```
 
+CI запускает pre-commit, Ruff, проверку типов, тесты и сборку для PR в `deploy` и `main`, а также при изменениях в этих ветках
+
 ## Индексация
 
 ```powershell
