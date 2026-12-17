@@ -1,0 +1,1 @@
+"""Graph RAG package scaffold."""
