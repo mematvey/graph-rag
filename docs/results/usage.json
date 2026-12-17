@@ -1,0 +1,33 @@
+{
+  "historical_markup": {
+    "successful_records": {
+      "completion_tokens": 4361729,
+      "prompt_tokens": 3647349,
+      "total_tokens": 8009078
+    },
+    "all_records": {
+      "completion_tokens": 4386932,
+      "prompt_tokens": 3653835,
+      "total_tokens": 8040767
+    },
+    "records": 2434,
+    "failed_records": 178,
+    "note": "usage of the provided extraction log; the sum of all records is not a confirmed billed amount; the markup was not re-run by the team"
+  },
+  "team_index_import": {
+    "llm_tokens": 0,
+    "note": "local import of the provided markup; the historical cost still applies"
+  },
+  "retrieval": {
+    "llm_tokens": 0,
+    "note": "local embeddings, BM25 and graph traversal"
+  },
+  "generation_logs": {},
+  "generation_total": {
+    "api_requests": 0,
+    "usage_unknown_requests": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0
+  }
+}
