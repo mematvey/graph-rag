@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from graph_rag.evaluation.files import read_jsonl
 
@@ -22,13 +23,19 @@ class HitRow(BaseModel):
 
 class ContextRow(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    chunk_id: str
+    kind: Literal["document", "triplet"] = "document"
+    chunk_id: str | None = None
     doc_id: str = Field(min_length=1)
-    url: str
-    title: str
-    published_at: str
-    start: int
-    end: int
+    url: str | None = None
+    title: str | None = None
+    published_at: str | None = None
+    start: int | None = None
+    end: int | None = None
+    source: str | None = None
+    relation: str | None = None
+    target: str | None = None
+    legacy_chunk_id: str | None = None
+    qualifiers: list[dict[str, object]] = Field(default_factory=list)
 
 
 class PathEdgeRow(BaseModel):
@@ -52,7 +59,7 @@ class GraphPathRow(BaseModel):
 
 
 class SearchRow(BaseModel):
-    """Поля SearchResult из AGENTS.md, которые нужны оценке и генерации"""
+    """Поля результата поиска, которые нужны оценке и генерации"""
 
     model_config = ConfigDict(extra="ignore")
     schema_version: int
@@ -63,11 +70,35 @@ class SearchRow(BaseModel):
     hits: list[HitRow]
     context: list[ContextRow]
     context_text: str
+    context_mode: Literal["passages", "triplets"] = "passages"
     graph_paths: list[GraphPathRow]
     context_tokens_estimate: int = Field(ge=0)
     confidence: float
     abstain: bool
     latency_ms: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_context(self) -> SearchRow:
+        triplet_docs = {part.doc_id for part in self.context if part.kind == "triplet"}
+        if self.context_mode == "triplets" or triplet_docs:
+            for part in self.context:
+                if part.kind == "triplet" and not (part.source and part.relation and part.target):
+                    raise ValueError("Triplet context requires source, relation and target")
+                if part.doc_id not in triplet_docs:
+                    raise ValueError("Triplet context document has no evidence triplets")
+                if part.start is not None or part.end is not None:
+                    raise ValueError("Triplet context must not claim passage offsets")
+        else:
+            for part in self.context:
+                if (
+                    not part.chunk_id
+                    or part.start is None
+                    or part.end is None
+                    or not 0 <= part.start < part.end
+                ):
+                    raise ValueError("Passage context requires chunk ID and valid offsets")
+
+        return self
 
 
 class AttemptRow(BaseModel):

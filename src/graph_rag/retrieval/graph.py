@@ -59,6 +59,7 @@ class GraphRetriever:
         }
         self.postings: dict[str, set[str]] = defaultdict(set)
         self.adjacency: dict[str, list[GraphLink]] = defaultdict(list)
+        self.edges_by_doc: dict[str, list[GraphLink]] = defaultdict(list)
         for key, node in self.entities.items():
             if not set(node.docs) <= corpus.documents.keys():
                 raise ValueError(f"Unknown entity document: {key}")
@@ -70,6 +71,7 @@ class GraphRetriever:
             if edge.doc_id is not None and edge.doc_id not in corpus.documents:
                 raise ValueError("Unknown graph evidence document")
             if edge.doc_id and edge.source in self.entities and edge.target in self.entities:
+                self.edges_by_doc[edge.doc_id].append(edge)
                 self.adjacency[edge.source].append(edge)
                 if edge.target != edge.source:
                     self.adjacency[edge.target].append(edge)

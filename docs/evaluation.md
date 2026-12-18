@@ -147,6 +147,40 @@ foreach ($id in @('v-2000', 'g-2000', 'h-2000', 'h-abstain-2000')) {
 
 ## 5. Таблицы, Парето и расход
 
+[Локальный HTML-отчёт](results/report.html) открывается напрямую в браузере. Он содержит данные текущего эксперимента; после пересчёта результатов встроенные данные отчёта нужно обновить
+
+### Сравнение компактного контекста
+
+Дополнительный эксперимент сравнивает семь поисковиков при одинаковом бюджете 2000 токенов: vector, BM25, graph, vector + BM25, graph + BM25, graph + vector и полный гибрид. Для каждого графового метода добавлена парная конфигурация с триплетами. Ранжировка, top-10 и максимум пять статей остаются одинаковыми
+
+Метод graph использует BM25 как сигнал релевантности при обходе графа. В graph + BM25 независимая выдача BM25 дополнительно объединяется с графовой через RRF. Vector + BM25 объединяет векторную и лексическую выдачи тем же способом
+
+В компактном варианте передаются заголовок, дата публикации, ссылка на статью и до трёх триплетов на документ с максимальным пересечением терминов запроса. Включаются квалификаторы и идентификаторы источников. Ограничение триплетов зафиксировано до прогона; полный текст пассажей в этот контекст не входит
+
+`ContextRecall` оценивает покрытие эталонных статей, из которых представлены триплеты. `FactRecall` по точным текстовым смещениям для этого формата не определён. Совпадающие Recall@5 и ContextRecall сами по себе не доказывают одинаковое качество ответов. Для этого нужны ответ модели и фактический usage на одинаковой подвыборке
+
+Полный повтор всех 20 конфигураций на фиксированных dev и test:
+
+```powershell
+uv sync --locked --group embeddings
+uv run --group embeddings python -m graph_rag.retrieval.cli build --index-dir data/index --retrieval-dir data/retrieval
+uv run --group embeddings python scripts/run_comparison.py --split dev
+uv run --group embeddings python scripts/run_comparison.py --split test
+uv run python -m graph_rag.evaluation.cli plot --evaluation-dir data/evaluation/dev --output-dir docs/results/dev --split dev
+uv run python -m graph_rag.evaluation.cli plot --evaluation-dir data/evaluation --output-dir docs/results
+```
+
+Скрипт использует общие для каждого вопроса кеши векторных оценок, BM25 и обхода графа. Метрики качества и объём контекста сопоставимы; измеренное время поиска с кешами не является сравнительным benchmark отдельных поисковиков
+
+Для измерения фактического расхода на общей сбалансированной подвыборке используйте один общий клиент со своим ключом в `.env`. Первые 16 вопросов (по четыре каждого типа) дают сравнение всех 11 основных конфигураций; `--limit 64` расширяет прогон до полной выборки без повторных вызовов для уже измеренных вопросов
+
+```powershell
+uv run python scripts/run_generation_comparison.py --limit 16
+uv run python -m graph_rag.evaluation.cli plot --evaluation-dir data/evaluation --output-dir docs/results
+```
+
+Сравниваем только ответы с измеренным usage. Проверяем число полных пар в каждой конфигурации; при ошибках API повторяем недостающие запросы перед итоговым сравнением
+
 ```powershell
 uv run python -m graph_rag.evaluation.cli plot --evaluation-dir $evaluation --output-dir docs/results
 ```
@@ -159,6 +193,7 @@ uv run python -m graph_rag.evaluation.cli plot --evaluation-dir $evaluation --ou
 | `pareto_context.png/svg` | Полный test: средние оценочные токены контекста → ContextRecall |
 | `pareto_facts.png/svg` | Полный test: те же токены → FactRecall. Здесь виден эффект бюджета |
 | `pareto_api.png/svg` | Подвыборка генерации: средние фактические `total_tokens` API → ContextRecall на тех же query_id. Появляется после `generate` |
+| `pareto_answers.png/svg` | Та же подвыборка: фактические `total_tokens` API → доля точных ответов |
 
 Точка лежит на фронте, если никакая другая конфигурация не дешевле при не худшем качестве (или не лучше при не большей стоимости). Совпадающие точки обе остаются на фронте
 

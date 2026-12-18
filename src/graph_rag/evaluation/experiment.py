@@ -120,8 +120,12 @@ def score_query(
     answerable = gold.answerable
     spans: dict[str, list[tuple[int, int]]] = {}
     for part in result.context:
-        spans.setdefault(part.doc_id, []).append((part.start, part.end))
+        if part.kind == "document" and part.start is not None and part.end is not None:
+            spans.setdefault(part.doc_id, []).append((part.start, part.end))
     facts = [(fact.doc_id, fact.spans) for fact in gold.gold_facts]
+    has_triplet_context = result.context_mode == "triplets" or any(
+        part.kind == "triplet" for part in result.context
+    )
     return QueryScore(
         query_id=gold.query_id,
         question_type=gold.question_type,
@@ -130,7 +134,9 @@ def score_query(
         hit_count=len(ranked),
         at_k={k: score_at_k(ranked, keys, k=k) for k in k_values} if answerable else {},
         context_recall=context_recall(context_docs, keys) if answerable else None,
-        fact_recall=fact_recall(spans, facts) if answerable and facts else None,
+        fact_recall=(
+            fact_recall(spans, facts) if answerable and facts and not has_triplet_context else None
+        ),
         context_docs=len(context_docs),
         abstain=result.abstain,
         confidence=result.confidence,
