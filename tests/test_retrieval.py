@@ -14,7 +14,7 @@ from graph_rag.retrieval.engine import SearchEngine
 from graph_rag.retrieval.graph import GraphRanking, GraphRetriever
 from graph_rag.retrieval.hybrid import fuse_rankings
 from graph_rag.retrieval.lexical import LexicalRetriever, tokenize
-from graph_rag.retrieval.models import Hit, SearchConfig
+from graph_rag.retrieval.models import ContextTriplet, Hit, SearchConfig
 from graph_rag.retrieval.vector import (
     VectorRetriever,
     build_embeddings,
@@ -365,3 +365,48 @@ def test_batch_cannot_overwrite_index(index_dir, tmp_path, name):
 def test_invalid_config(changes):
     with pytest.raises(ValueError):
         replace(SearchConfig("test"), **changes)
+
+
+def test_triplet_context_preserves_ranking_and_budget(corpus, graph_data):
+    graph = GraphRetriever(corpus, GraphArtifact.model_validate(graph_data))
+    baseline = SearchEngine(corpus, SearchConfig("base", method="graph"), graph=graph)
+    compact = SearchEngine(
+        corpus, SearchConfig("compact", method="graph", context_mode="triplets"), graph=graph
+    )
+
+    original = baseline.search("Orion acquired Beacon")
+    result = compact.search("Orion acquired Beacon")
+
+    assert result.hits == original.hits
+    assert estimate_tokens(result.context_text) == result.context_tokens_estimate <= 2000
+    assert any(isinstance(part, ContextTriplet) for part in result.context)
+    assert '"year": "2020"' in result.context_text
+    assert all(not hasattr(part, "start") for part in result.context)
+
+
+def test_graph_bm25_fusion_changes_ranking(corpus, graph_data):
+    graph = GraphRetriever(corpus, GraphArtifact.model_validate(graph_data))
+    config = SearchConfig("combined", method="graph", include_bm25=True)
+    engine = SearchEngine(corpus, config, graph=graph)
+    query = "Orion acquired Beacon"
+
+    result = engine.search(query)
+    lexical = engine.lexical.search(query)
+    graph_hits = graph.rank(query, config, lexical_hits=lexical).hits
+
+    assert result.hits == fuse_rankings([graph_hits, lexical], constant=config.rrf_constant)[:10]
+
+
+def test_vector_bm25_uses_both_rankings(corpus):
+    matrix = np.array([[0, 1], [0, 1], [1, 0], [1, 0], [0, 1], [0, 1], [0, 1], [0, 1]])
+    vector = VectorRetriever(corpus, matrix, FakeEncoder())
+    config = SearchConfig("vector-lexical", method="vector", include_bm25=True)
+    engine = SearchEngine(corpus, config, vector=vector)
+
+    result = engine.search("Orion acquired Beacon")
+    expected = fuse_rankings(
+        [vector.search("Orion acquired Beacon"), engine.lexical.search("Orion acquired Beacon")]
+    )
+
+    assert result.hits == expected[: config.top_k]
+    assert result.hits != vector.search("Orion acquired Beacon")[: config.top_k]

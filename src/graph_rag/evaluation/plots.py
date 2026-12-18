@@ -24,19 +24,20 @@ Row = dict[str, object]
 # Категориальные слоты 1–3 эталонной палитры проходят all-pairs проверку для scatter;
 # справочные методы вне трёх основных идут нейтральным серым с отдельным маркером
 METHOD_STYLE: dict[str, tuple[str, str]] = {
-    "vector": ("#257de0", "o"),
-    "graph": ("#f47230", "s"),
-    "hybrid": ("#00b894", "D"),
+    "vector": ("#355f80", "o"),
+    "graph": ("#a75b42", "s"),
+    "hybrid": ("#57785a", "D"),
 }
 OTHER_STYLE = ("#8a8a8a", "^")
 TEXT = "#191919"
 TEXT_SECONDARY = "#666666"
 GRID = "#e6e6e6"
-SURFACE = "#ffffff"
+SURFACE = "#faf9f5"
 METHOD_ORDER = {"vector": 0, "graph": 1, "hybrid": 2, "bm25": 3}
 
 CONFIG_FIELDS = (
     "context_budget",
+    "context_mode",
     "graph_variant",
     "include_bm25",
     "max_seeds",
@@ -347,11 +348,11 @@ def plot_frontier(
             xs,
             ys,
             where="post",
-            color=TEXT,
-            linewidth=2,
-            linestyle="--",
+            color="#9b876c",
+            linewidth=1.5,
+            linestyle="-",
             zorder=1,
-            label="Pareto frontier",
+            label="Фронт Парето",
         )
     seen: set[str] = set()
     for point in points:
@@ -372,7 +373,7 @@ def plot_frontier(
     axes.set_title(title, color=TEXT, fontsize=11, loc="left", pad=28)
     axes.set_xlabel(xlabel, color=TEXT_SECONDARY, fontsize=9)
     axes.set_ylabel(ylabel, color=TEXT_SECONDARY, fontsize=9)
-    axes.grid(True, color=GRID, linewidth=0.8)
+    axes.grid(axis="y", color=GRID, linewidth=0.8)
     axes.set_axisbelow(True)
     for side in ("top", "right"):
         axes.spines[side].set_visible(False)
@@ -415,12 +416,14 @@ def context_points(
     return points
 
 
-def api_points(summaries: Sequence[RunSummary]) -> list[ExperimentPoint]:
+def api_points(
+    summaries: Sequence[RunSummary], quality: str = "context_recall"
+) -> list[ExperimentPoint]:
     points: list[ExperimentPoint] = []
     for summary in summaries:
         overall = summary.generation.get("all", {})
         x = _number(overall.get("api_total_tokens_mean"))
-        y = _number(overall.get("context_recall"))
+        y = _number(overall.get(quality))
         if x is not None and y is not None:
             points.append(ExperimentPoint(summary.config_id, x, y))
     return points
@@ -448,35 +451,43 @@ def build_report(evaluation_dir: Path, output_dir: Path, *, split: str = "test")
         (
             "context_recall",
             "ContextRecall",
-            "ContextRecall: gold articles in context (macro, answerable)",
+            "Доля эталонных статей в контексте",
             "pareto_context",
         ),
         (
             "fact_recall",
             "FactRecall",
-            "FactRecall: gold evidence sentences fully in context (macro, answerable)",
+            "Доля эталонных предложений в контексте",
             "pareto_facts",
         ),
     ):
-        points = context_points(summaries, quality)
+        shown_configs = {
+            "v-2000",
+            "bm25-2000",
+            "v-bm25-2000",
+            "g-2000",
+            "g-triplets",
+            "h-2000",
+            "h-triplets",
+        }
+        points = [p for p in context_points(summaries, quality) if p.config_id in shown_configs]
         if not points:
             continue
-        frontier = {p.config_id for p in pareto_frontier(points)}
         written += plot_frontier(
             points,
             methods,
             {},
-            title=(
-                f"Full {split}: {name} vs context size "
-                f"(n={overall.get('n_questions')}, answerable={overall.get('n_answerable')})"
-            ),
-            xlabel=(
-                "Mean estimated context tokens per question, ceil(UTF-8 bytes / 4); not API usage"
-            ),
+            title=(f"{name} и размер контекста: {split} ({overall.get('n_questions')} вопросов)"),
+            xlabel=("Средний размер контекста, ≈ токенов на вопрос"),
             ylabel=ylabel,
             note=(
-                f"Pareto frontier: {', '.join(sorted(frontier))}. Budgets are in the config "
-                "IDs; abstained questions count with 0 context tokens."
+                "Жирным выделен фронт Парето среди выбранных методов. "
+                "Контекст: все вопросы, покрытие: вопросы с ответом. "
+                + (
+                    "Для триплетов покрытие предложений не определено."
+                    if quality == "fact_recall"
+                    else "Покрытие статей не измеряет качество ответа."
+                )
             ),
             stem=output_dir / stem,
         )
@@ -490,20 +501,34 @@ def build_report(evaluation_dir: Path, output_dir: Path, *, split: str = "test")
             )
             for s in generated
         }
-        written += plot_frontier(
-            api_points(generated),
-            methods,
-            labels,
-            title=(
-                f"Fixed generation subset of {split}: ContextRecall vs actual API tokens "
-                f"(n={sample.get('n_queries')})"
+        for quality, name, ylabel, stem in (
+            ("context_recall", "ContextRecall", "ContextRecall (answerable)", "pareto_api"),
+            (
+                "answer_exact_rate",
+                "Exact match",
+                "Exact answer match (answerable)",
+                "pareto_answers",
             ),
-            xlabel="Mean actual API total_tokens per question (bonsai2-27b usage; 0 for abstain)",
-            ylabel="ContextRecall on the same query IDs (macro, answerable)",
-            note=(
-                "Labels show complete usage measurements / questions; the mean covers "
-                "complete measurements only."
-            ),
-            stem=output_dir / "pareto_api",
-        )
+        ):
+            points = api_points(generated, quality)
+            if not points:
+                continue
+            written += plot_frontier(
+                points,
+                methods,
+                labels,
+                title=(
+                    f"Fixed generation subset of {split}: {name} vs actual API tokens "
+                    f"(n={sample.get('n_queries')})"
+                ),
+                xlabel=(
+                    "Mean actual API total_tokens per question (bonsai2-27b usage; 0 for abstain)"
+                ),
+                ylabel=ylabel,
+                note=(
+                    "Labels show complete usage measurements / questions; the mean covers "
+                    "complete measurements only."
+                ),
+                stem=output_dir / stem,
+            )
     return written

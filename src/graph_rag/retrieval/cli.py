@@ -149,6 +149,7 @@ def make_parser() -> argparse.ArgumentParser:
     search.add_argument("--hub-penalty", type=float, default=0.5)
     search.add_argument("--graph-text-weight", type=float, default=1.0)
     search.add_argument("--include-bm25", action="store_true")
+    search.add_argument("--context-mode", choices=["passages", "triplets"], default="passages")
     search.add_argument("--abstain-threshold", type=float)
     return parser
 

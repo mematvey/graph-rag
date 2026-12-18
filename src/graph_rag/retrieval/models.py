@@ -27,6 +27,26 @@ class EvidenceChunk:
 
 
 @dataclass(frozen=True, slots=True)
+class ContextDocument:
+    kind: Literal["document"]
+    doc_id: str
+    title: str
+    url: str
+    published_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class ContextTriplet:
+    kind: Literal["triplet"]
+    doc_id: str
+    source: str
+    relation: str
+    target: str
+    legacy_chunk_id: str | None
+    qualifiers: list[dict[str, object]]
+
+
+@dataclass(frozen=True, slots=True)
 class PathEdge:
     source: str
     target: str
@@ -64,12 +84,15 @@ class SearchConfig:
     rrf_constant: int = 60
     include_bm25: bool = False
     abstain_threshold: float | None = None
+    context_mode: Literal["passages", "triplets"] = "passages"
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", self.config_id):
             raise ValueError("config_id must be a simple name, not a path")
         if self.method not in ("vector", "graph", "hybrid", "bm25"):
             raise ValueError("Unknown retrieval method")
+        if self.context_mode not in ("passages", "triplets"):
+            raise ValueError("Unknown context mode")
         if self.graph_variant not in ("raw", "dedup"):
             raise ValueError("Unknown graph variant")
         for name in ("top_k", "max_context_docs", "max_neighbors", "max_seeds", "max_paths"):
@@ -94,7 +117,7 @@ class SearchResult:
     method: Method
     config_id: str
     hits: list[Hit]
-    context: list[EvidenceChunk]
+    context: list[EvidenceChunk | ContextDocument | ContextTriplet]
     context_text: str
     graph_paths: list[GraphPath]
     context_tokens_estimate: int
@@ -102,6 +125,7 @@ class SearchResult:
     abstain: bool
     latency_ms: float
     schema_version: int = 1
+    context_mode: Literal["passages", "triplets"] = "passages"
 
 
 def sort_hits(scores: dict[str, float]) -> list[Hit]:

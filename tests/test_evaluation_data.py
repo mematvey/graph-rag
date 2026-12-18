@@ -279,6 +279,35 @@ def test_aggregate_separates_null_and_counts_abstain_cost():
     assert rows["comparison_query"]["false_abstain_rate"] == 1.0
 
 
+def test_triplets_count_sources_without_claiming_exact_fact_spans():
+    gold = GoldRecord.model_validate(
+        {
+            "query_id": "q:1",
+            "question_type": "comparison_query",
+            "answer": "Yes",
+            "gold_doc_ids": ["d:0"],
+            "gold_facts": [{"doc_id": "d:0", "spans": [[0, 4]]}],
+        }
+    )
+    raw = search_result("q:1", ["d:0"], config="g-triplets")
+    raw["context_mode"] = "triplets"
+    raw["context"] = [
+        {"kind": "triplet", "doc_id": "d:0", "source": "A", "relation": "owns", "target": "B"}
+    ]
+
+    score = score_query(gold, SearchRow.model_validate(raw))
+
+    assert score.at_k[5].recall == 1
+    assert score.context_recall == 1
+    assert score.fact_recall is None
+
+    raw["context"] = []
+    empty_score = score_query(gold, SearchRow.model_validate(raw))
+
+    assert empty_score.context_recall == 0
+    assert empty_score.fact_recall is None
+
+
 def test_check_results_reports_every_contract_violation():
     gold = {
         g.query_id: g for g in [gold_record(f"q:{i}", "inference_query", ["d:0"]) for i in range(4)]
